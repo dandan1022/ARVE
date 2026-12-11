@@ -9,11 +9,11 @@ textarea{min-height:88px}button{background:#eee;color:#111;border:0;padding:13px
 .auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:22px 0 24px}.auth-tabs button{background:transparent;color:#ddd;border:1px solid #444}.auth-tabs .active-tab{background:#eee;color:#111;border-color:#eee}form h2{margin:0 0 20px}.hide{display:none!important}
 .payment-choice{border:1px solid #ffffff40;border-radius:6px;padding:14px;margin:16px 0;background:#1b1b20}.payment-choice p{margin:8px 0 0;color:#dedede}.order-ref{font-size:15px;color:#fff;border-top:1px solid #444;padding-top:16px}.item{line-height:1.65}
 </style></head><body>
-<div class="small">EST. 2026 / DROP 001</div><h1>ARVÉ</h1><div class="hint">YOUR ACCOUNT & CHECKOUT</div>
+<div id="accountBrand"><div class="small">EST. 2026 / DROP 001</div><h1>ARVÉ</h1></div><div id="viewTitle" class="hint">YOUR ACCOUNT</div>
 <section id="login">
 <div class="auth-tabs" role="tablist" aria-label="Account access"><button id="loginTab" class="active-tab" type="button" onclick="setAuthMode('login')">Log in</button><button id="signupTab" type="button" onclick="setAuthMode('signup')">Sign up</button></div>
 <form id="loginForm" onsubmit="event.preventDefault();login()">
-<h2>Welcome back</h2>
+<h2 id="welcomeHeading">Welcome back</h2>
 <label>Email<input id="loginEmail" type="email" autocomplete="email" maxlength="180" required placeholder="you@example.com"></label>
 <label>Password<input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Your password"></label>
 <button type="submit">Log in</button>
@@ -30,8 +30,9 @@ textarea{min-height:88px}button{background:#eee;color:#111;border:0;padding:13px
 <p class="hint">Your personal information will be used to manage your account and order requests. No payment details are collected.</p>
 </form>
 </section>
+<section id="accountHome" class="hide"><h2>My account</h2><p id="accountGreeting"></p><p class="hint">Your account is signed in. You can now select a shirt and proceed to checkout from the bag.</p><button class="secondary" onclick="logout()">Sign out</button></section>
 <section id="checkout" class="hide">
-<p id="greeting"></p><button class="secondary" onclick="logout()">Sign out</button>
+<p id="greeting"></p>
 <div id="checkoutReview">
 <h2>Review your order</h2>
 <div id="cart"></div>
@@ -50,6 +51,7 @@ textarea{min-height:88px}button{background:#eee;color:#111;border:0;padding:13px
 </section>
 <p id="status" role="status" aria-live="polite"></p>
 <script>
+let pageMode='account';
 let token=sessionStorage.getItem('arveLogin')||'',cartItems=[];
 const $=id=>document.getElementById(id);
 function status(message){$('status').textContent=message}
@@ -72,12 +74,33 @@ function login(){
  google.script.run.withSuccessHandler(done(x=>{token=x.token;sessionStorage.setItem('arveLogin',token);$('loginPassword').value='';showAccount(x)})).withFailureHandler(fail).loginAccount($('loginEmail').value,$('loginPassword').value);
 }
 function showAccount(x){
- $('login').classList.add('hide');$('checkout').classList.remove('hide');
- $('greeting').textContent='Signed in as '+x.email;
- $('checkoutEmail').value=x.email||'';$('fullName').value=x.name||'';$('phone').value=x.phone||'';$('address').value=x.address||'';renderCart();
+ $('login').classList.add('hide');
+ if(pageMode==='checkout'){
+  $('checkout').classList.remove('hide');
+  $('accountHome').classList.add('hide');
+  $('greeting').textContent='Signed in as '+x.email;
+  $('checkoutEmail').value=x.email||'';
+  $('fullName').value=x.name||'';
+  $('phone').value=x.phone||'';
+  $('address').value=x.address||'';
+  renderCart();
+ }else{
+  $('checkout').classList.add('hide');
+  $('accountHome').classList.remove('hide');
+  $('accountGreeting').textContent='Signed in as '+x.email;
+ }
  window.top.postMessage({type:'arve-auth-success'},'https://dandan1022.github.io');
 }
-function logout(){const previous=token;token='';sessionStorage.removeItem('arveLogin');$('checkout').classList.add('hide');$('login').classList.remove('hide');$('loginPassword').value='';$('signupPassword').value='';setAuthMode('login');status('Signed out.');google.script.run.withFailureHandler(()=>{}).logoutAccount(previous);window.top.postMessage({type:'arve-auth-logout'},'https://dandan1022.github.io')}
+function logout(){
+ const previous=token;token='';sessionStorage.removeItem('arveLogin');
+ $('checkout').classList.add('hide');
+ $('accountHome').classList.add('hide');
+ $('login').classList.remove('hide');
+ $('loginPassword').value='';$('signupPassword').value='';
+ setAuthMode('login');status('Signed out.');
+ google.script.run.withFailureHandler(()=>{}).logoutAccount(previous);
+ window.top.postMessage({type:'arve-auth-logout'},'https://dandan1022.github.io');
+}
 function priceFor(collection){return collection==='Long Sleeve'?599:399}
 function pesos(n){return '₱'+Number(n).toLocaleString('en-PH')}
 function renderCart(){
@@ -116,6 +139,13 @@ window.addEventListener('message',event=>{
   renderCart();
  }
 });
+if(pageMode==='checkout'){
+ $('welcomeHeading').textContent='Log in to continue checkout';
+ $('accountBrand').classList.add('hide');
+ $('viewTitle').textContent='CHECKOUT · CASH ON DELIVERY';
+}else{
+ $('viewTitle').textContent='YOUR ACCOUNT';
+}
 window.parent.postMessage({type:'arve-checkout-ready'},'*');
 if(token)google.script.run.withSuccessHandler(showAccount).withFailureHandler(()=>logout()).getAccount(token);
 </script></body></html>
