@@ -7,7 +7,7 @@
  * Order requests do NOT charge customers; pricing/payment is not configured.
  */
 const ACCOUNT_HEADERS = ['Account ID','Email','Name','Created At','Last Login','Password Salt','Password Hash','Birthdate','Phone','Address'];
-const ORDER_HEADERS = ['Order ID','Created At','Account ID','Email','Customer Name','Phone','Delivery Address','Items JSON','Item Count','Status','Notes','Prices JSON','Subtotal PHP'];
+const ORDER_HEADERS = ['Order ID','Created At','Account ID','Email','Customer Name','Phone','Delivery Address','Items JSON','Item Count','Status','Notes','Prices JSON','Subtotal PHP','Payment Method'];
 const VALID_COLLECTIONS = ['Orbit','Essential','Long Sleeve'];
 const VALID_COLORS = ['Burgundy','Stone','Charcoal','Plum','Navy','Forest'];
 const VALID_SIZES = ['S','M','L','XL','XXL'];
@@ -30,7 +30,7 @@ function doGet(e){
   let cart=[];
   try {
     const raw=JSON.parse(String((e&&e.parameter&&e.parameter.cart)||'[]'));
-    if(Array.isArray(raw))cart=raw.slice(0,25).filter(x=>x&&VALID_COLLECTIONS.includes(x.collection)&&VALID_COLORS.includes(x.color)&&VALID_SIZES.includes(x.size)).map(x=>({collection:x.collection,color:x.color,size:x.size}));
+    if(Array.isArray(raw))cart=raw.slice(0,25).filter(x=>x&&VALID_COLLECTIONS.includes(x.collection)&&VALID_COLORS.includes(x.color)&&VALID_SIZES.includes(x.size)&&Number.isInteger(Number(x.quantity))&&Number(x.quantity)>=1&&Number(x.quantity)<=25).map(x=>({collection:x.collection,color:x.color,size:x.size,quantity:Number(x.quantity)}));
   }catch(err){}
   const html=HtmlService.createHtmlOutputFromFile('Index').getContent()
     .replace('cartItems=[];', 'cartItems='+JSON.stringify(cart)+';');
@@ -145,23 +145,33 @@ function getAccount(token){
 function placeOrder(token,details,items){
   const user=user_(token);
   if(!details||typeof details!=='object')throw Error('Please fill in delivery details.');
+  if(details.paymentMethod!=='COD')throw Error('Only Cash on Delivery is available.');
   const customer=safe_(details.name,80);
   const phone=safe_(details.phone,32);
   const address=safe_(details.address,500);
   const notes=safe_(details.notes,400);
   if(customer.length<2||phone.length<7||address.length<12)throw Error('Enter your full name, phone and full delivery address.');
-  if(!Array.isArray(items)||items.length<1||items.length>25)throw Error('Your bag must contain 1–25 pieces.');
+  if(!Array.isArray(items)||items.length<1||items.length>25)throw Error('Your bag must contain 1–25 distinct selections.');
   const cleaned=items.map(x=>{
     if(!x||!VALID_COLLECTIONS.includes(x.collection)||!VALID_COLORS.includes(x.color)||!VALID_SIZES.includes(x.size))throw Error('Invalid product in your bag.');
-    return {collection:x.collection,color:x.color,size:x.size,quantity:1,pricePHP:PRICE_PHP[x.collection]};
+    const qty=Number(x.quantity);
+    if(!Number.isInteger(qty)||qty<1||qty>25)throw Error('Invalid item quantity.');
+    return {collection:x.collection,color:x.color,size:x.size,quantity:qty,pricePHP:PRICE_PHP[x.collection]};
   });
+  const count=cleaned.reduce((sum,x)=>sum+x.quantity,0);
+  if(count>25)throw Error('Your bag cannot contain more than 25 pieces.');
+  const subtotal=cleaned.reduce((sum,x)=>sum+x.quantity*x.pricePHP,0);
   const lock=LockService.getScriptLock();
   lock.waitLock(10000);
   try{
     const id='ARVE-'+Utilities.getUuid().slice(0,10).toUpperCase();
     sheet_('Orders',ORDER_HEADERS).appendRow([
-      id,new Date(),user.id,user.email,customer,phone,address,JSON.stringify(cleaned),cleaned.length,'Pending confirmation',notes,JSON.stringify(cleaned.map(x=>x.pricePHP)),cleaned.reduce((sum,x)=>sum+x.pricePHP,0)
+      id,new Date(),user.id,user.email,customer,phone,address,
+      JSON.stringify(cleaned),count,'Order placed - pending fulfillment',notes,
+      JSON.stringify(cleaned.map(x=>({pricePHP:x.pricePHP,quantity:x.quantity}))),
+      subtotal,'Cash on Delivery (COD)'
     ]);
-    return {ok:true,orderId:id,subtotalPHP:cleaned.reduce((sum,x)=>sum+x.pricePHP,0),message:'Order request received. ARVÉ will confirm availability and shipping before payment.'};
+    return {ok:true,orderId:id,subtotalPHP:subtotal,
+      message:'Your COD order has been recorded successfully. ARVÉ will contact you about availability and delivery. Shipping charges, if any, will be confirmed before dispatch.'};
   }finally{lock.releaseLock();}
 }
