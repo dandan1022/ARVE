@@ -4,7 +4,7 @@
  * Run setup() once, then deploy Web app: Execute as me, access Anyone.
  * Passwords are not saved as plaintext; demo password authentication only.
  * Before public launch, use a managed auth service and independent security review.
- * Order requests do NOT charge customers; pricing/payment is not configured.
+ * COD orders are recorded in Sheets; no online payments are processed.
  */
 const ACCOUNT_HEADERS = ['Account ID','Email','Name','Created At','Last Login','Password Salt','Password Hash','Birthdate','Phone','Address'];
 const ORDER_HEADERS = ['Order ID','Created At','Account ID','Email','Customer Name','Phone','Delivery Address','Items JSON','Item Count','Status','Notes','Prices JSON','Subtotal PHP','Payment Method'];
@@ -57,7 +57,7 @@ function safe_(value,max){
 /**
  * Prototype password auth. Hashes are salted and peppered but this custom
  * Apps Script implementation is NOT a substitute for audited managed auth.
- * No email verification or password-reset flow has been implemented.
+ * Signup email verification is included; no password-reset flow is provided.
  */
 function passwordHash_(password,salt) {
   const props=PropertiesService.getScriptProperties();
@@ -79,27 +79,95 @@ function sessionFor_(row){
   CacheService.getScriptCache().put('session_'+key_(token),JSON.stringify(user),21600);
   return {ok:true,token,name:user.name,email:user.email,phone:user.phone,address:user.address};
 }
-function registerAccount(form){
+
+/**
+ * Two-step account creation. Pending records are held only in temporary
+ * server-side cache until an emailed code has been successfully verified.
+ * This is a prototype: add managed authentication and abuse controls
+ * before accepting public customer registrations.
+ */
+function sendSignupCode(form){
   if(!form||typeof form!=='object')throw Error('Please complete the sign-up form.');
   const email=normalizedEmail_(form.email);
-  const name=safe_(form.name,80),phone=safe_(form.phone,32),address=safe_(form.address,500);
+  const name=safe_(form.name,80);
+  const phone=safe_(form.phone,32);
+  const address=safe_(form.address,500);
   const birthdate=String(form.birthdate||'');
   const password=String(form.password||'');
-  if(name.length<2||phone.length<7||address.length<12)throw Error('Enter your name, phone number and full address.');
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(birthdate)||isNaN(Date.parse(birthdate))||new Date(birthdate)>new Date())throw Error('Enter a valid birthdate.');
+  if(name.length<2||phone.length<7||address.length<12){
+    throw Error('Enter your name, phone number and full address.');
+  }
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(birthdate)||
+     isNaN(Date.parse(birthdate))||new Date(birthdate)>new Date()){
+    throw Error('Enter a valid birthdate.');
+  }
   if(password.length<12||password.length>128)throw Error('Use a password with 12–128 characters.');
-  // Hash before acquiring the registration lock to avoid nested locks
-  // if the server-side pepper needs to be generated on first use.
-  const saltForNewAccount=Utilities.getUuid()+Utilities.getUuid();
-  const hashedPassword=passwordHash_(password,saltForNewAccount);
-  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  const rows=sheet_('Accounts',ACCOUNT_HEADERS).getDataRange().getValues();
+  if(rows.slice(1).some(row=>String(row[1]).toLowerCase()===email)){
+    throw Error('An account already uses this email. Please log in.');
+  }
+  const cache=CacheService.getScriptCache();
+  const emailKey=key_(email);
+  const cooldown='signup_cooldown_'+emailKey;
+  if(cache.get(cooldown))throw Error('Please wait 90 seconds before requesting another code.');
+  const salt=Utilities.getUuid()+Utilities.getUuid();
+  const passwordHash=passwordHash_(password,salt);
+  const challenge=Utilities.getUuid()+Utilities.getUuid();
+  const code=String(Math.floor(100000+Math.random()*900000));
+  const pending={
+    email,name,phone,address,birthdate,salt,passwordHash,
+    codeHash:key_(challenge+':'+code),attempts:0
+  };
+  // Keep pending sign-up private to the backend. Expires after 10 minutes.
+  cache.put('signup_pending_'+key_(challenge),JSON.stringify(pending),600);
+  cache.put(cooldown,'1',90);
   try{
+    MailApp.sendEmail({
+      to:email,
+      subject:'ARVÉ — Verify your email address',
+      body:'Your ARVÉ verification code is '+code+'.\n\nIt expires in 10 minutes. Do not share this code. If you did not sign up for ARVÉ, ignore this email.'
+    });
+  }catch(err){
+    cache.remove('signup_pending_'+key_(challenge));
+    throw Error('Could not send the email. Please try again later.');
+  }
+  return {ok:true,challenge,email,message:'A six-digit verification code was sent to your email. It expires in 10 minutes.'};
+}
+function verifySignupCode(challenge,code){
+  challenge=String(challenge||'');
+  code=String(code||'').trim();
+  if(!/^[a-f0-9-]{72}$/i.test(challenge)||!/^[0-9]{6}$/.test(code)){
+    throw Error('Enter the six-digit code sent to your email.');
+  }
+  const cache=CacheService.getScriptCache();
+  const key='signup_pending_'+key_(challenge);
+  const lock=LockService.getScriptLock();
+  lock.waitLock(15000);
+  try{
+    const raw=cache.get(key);
+    if(!raw)throw Error('Your verification code has expired. Return to Sign up to request a new code.');
+    const pending=JSON.parse(raw);
+    if(pending.attempts>=5){
+      cache.remove(key);
+      throw Error('Too many incorrect attempts. Request a new verification code.');
+    }
+    if(key_(challenge+':'+code)!==pending.codeHash){
+      pending.attempts++;
+      if(pending.attempts>=5)cache.remove(key);
+      else cache.put(key,JSON.stringify(pending),600);
+      throw Error('Incorrect verification code. Please try again.');
+    }
     const sheet=sheet_('Accounts',ACCOUNT_HEADERS);
     const rows=sheet.getDataRange().getValues();
-    if(rows.slice(1).some(row=>String(row[1]).toLowerCase()===email))throw Error('An account already uses this email. Please log in.');
-    const id='AC-'+Utilities.getUuid().slice(0,12).toUpperCase(),salt=saltForNewAccount;
-    const row=[id,email,name,new Date(),new Date(),salt,hashedPassword,birthdate,phone,address];
+    if(rows.slice(1).some(row=>String(row[1]).toLowerCase()===pending.email)){
+      cache.remove(key);
+      throw Error('An account already uses this email. Please log in.');
+    }
+    const id='AC-'+Utilities.getUuid().slice(0,12).toUpperCase();
+    const row=[id,pending.email,pending.name,new Date(),new Date(),
+       pending.salt,pending.passwordHash,pending.birthdate,pending.phone,pending.address];
     sheet.appendRow(row);
+    cache.remove(key);
     return sessionFor_(row);
   }finally{lock.releaseLock();}
 }
