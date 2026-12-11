@@ -57,7 +57,7 @@ function place(){
  const details={name:$('fullName').value,phone:$('phone').value,address:$('address').value,notes:$('notes').value};
  google.script.run.withSuccessHandler(done(r=>{
   status(r.message+'\nReference: '+r.orderId);
-  cartItems=[];renderCart();window.parent.postMessage({type:'arve-order-placed'},'*');
+  cartItems=[];renderCart();window.top.postMessage({type:'arve-order-placed'},'https://dandan1022.github.io');
  })).withFailureHandler(fail).placeOrder(token,details,cartItems);
 }
 window.addEventListener('message',event=>{
