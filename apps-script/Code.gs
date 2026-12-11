@@ -32,8 +32,10 @@ function doGet(e){
     const raw=JSON.parse(String((e&&e.parameter&&e.parameter.cart)||'[]'));
     if(Array.isArray(raw))cart=raw.slice(0,25).filter(x=>x&&VALID_COLLECTIONS.includes(x.collection)&&VALID_COLORS.includes(x.color)&&VALID_SIZES.includes(x.size)&&Number.isInteger(Number(x.quantity))&&Number(x.quantity)>=1&&Number(x.quantity)<=25).map(x=>({collection:x.collection,color:x.color,size:x.size,quantity:Number(x.quantity)}));
   }catch(err){}
+  const mode=(e&&e.parameter&&e.parameter.mode)==='checkout'?'checkout':'account';
   const html=HtmlService.createHtmlOutputFromFile('Index').getContent()
-    .replace('cartItems=[];', 'cartItems='+JSON.stringify(cart)+';');
+    .replace('cartItems=[];', 'cartItems='+JSON.stringify(cart)+';')
+    .replace("let pageMode='account';", "let pageMode="+JSON.stringify(mode)+";");
   return HtmlService.createHtmlOutput(html)
     .setTitle('ARVÉ · Account & Checkout')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
