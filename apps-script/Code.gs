@@ -2,10 +2,11 @@
  * ARVÉ Google Sheets backend for login-by-email and order requests.
  * Paste into Extensions > Apps Script attached to the intended Google Sheet.
  * Run setup() once, then deploy Web app: Execute as me, access Anyone.
- * No passwords are stored. Email one-time codes expire after 10 minutes.
+ * Passwords are not saved as plaintext; demo password authentication only.
+ * Before public launch, use a managed auth service and independent security review.
  * Order requests do NOT charge customers; pricing/payment is not configured.
  */
-const ACCOUNT_HEADERS = ['Account ID','Email','Name','Created At','Last Login'];
+const ACCOUNT_HEADERS = ['Account ID','Email','Name','Created At','Last Login','Password Salt','Password Hash','Birthdate','Phone','Address'];
 const ORDER_HEADERS = ['Order ID','Created At','Account ID','Email','Customer Name','Phone','Delivery Address','Items JSON','Item Count','Status','Notes','Prices JSON','Subtotal PHP'];
 const VALID_COLLECTIONS = ['Orbit','Essential','Long Sleeve'];
 const VALID_COLORS = ['Burgundy','Stone','Charcoal','Plum','Navy','Forest'];
@@ -51,42 +52,81 @@ function safe_(value,max){
   if(/^[=+\-@\t\r]/.test(s))s="'"+s;
   return s;
 }
-function sendLoginCode(email){
-  email=normalizedEmail_(email);
-  const cache=CacheService.getScriptCache();
-  const key='otp_'+key_(email);
-  const cooldown='cool_'+key_(email);
-  if(cache.get(cooldown))throw Error('Please wait before requesting another code.');
-  const code=String(Math.floor(100000+Math.random()*900000));
-  cache.put(key,key_(code),600);
-  cache.put(cooldown,'1',90);
-  MailApp.sendEmail(email,'Your ARVÉ sign-in code','Your ARVÉ sign-in code is '+code+'. It expires in 10 minutes. If you did not request it, ignore this email.');
-  return {ok:true,message:'A six-digit sign-in code was sent to your email.'};
-}
-function verifyLoginCode(email,code,name){
-  email=normalizedEmail_(email);
-  code=String(code||'').trim();
-  if(!/^\d{6}$/.test(code))throw Error('Enter the six-digit code.');
-  const cache=CacheService.getScriptCache();
-  const codeKey='otp_'+key_(email);
-  const triesKey='tries_'+key_(email);
-  const tries=Number(cache.get(triesKey)||0);
-  if(tries>=5)throw Error('Too many attempts. Request a new code later.');
-  cache.put(triesKey,String(tries+1),600);
-  if(!cache.get(codeKey)||cache.get(codeKey)!==key_(code))throw Error('Incorrect or expired code.');
-  cache.remove(codeKey);cache.remove(triesKey);
-  const sh=sheet_('Accounts',ACCOUNT_HEADERS);
-  const values=sh.getDataRange().getValues();
-  let account=null;
-  for(let i=1;i<values.length;i++)if(String(values[i][1]).toLowerCase()===email){account={id:String(values[i][0]),name:String(values[i][2]||'')};sh.getRange(i+1,5).setValue(new Date());break;}
-  if(!account){
-    const id='AC-'+Utilities.getUuid().slice(0,12).toUpperCase();
-    account={id,name:safe_(name,80)||email.split('@')[0]};
-    sh.appendRow([id,email,account.name,new Date(),new Date()]);
+/**
+ * Prototype password auth. Hashes are salted and peppered but this custom
+ * Apps Script implementation is NOT a substitute for audited managed auth.
+ * No email verification or password-reset flow has been implemented.
+ */
+function passwordHash_(password,salt) {
+  const props=PropertiesService.getScriptProperties();
+  let pepper=props.getProperty('ARVE_PASSWORD_PEPPER');
+  if(!pepper){
+    const lock=LockService.getScriptLock();lock.waitLock(10000);
+    try{
+      pepper=props.getProperty('ARVE_PASSWORD_PEPPER');
+      if(!pepper){pepper=Utilities.getUuid()+Utilities.getUuid();props.setProperty('ARVE_PASSWORD_PEPPER',pepper);}
+    }finally{lock.releaseLock();}
   }
+  let hash=key_(salt+':'+password+':'+pepper);
+  for(let i=0;i<6000;i++)hash=key_(hash+':'+salt+':'+pepper);
+  return hash;
+}
+function sessionFor_(row){
+  const user={id:String(row[0]),email:String(row[1]),name:String(row[2]),phone:String(row[8]||''),address:String(row[9]||'')};
   const token=Utilities.getUuid()+Utilities.getUuid();
-  cache.put('session_'+key_(token),JSON.stringify({id:account.id,email,name:account.name}),21600);
-  return {ok:true,token,name:account.name,email};
+  CacheService.getScriptCache().put('session_'+key_(token),JSON.stringify(user),21600);
+  return {ok:true,token,name:user.name,email:user.email,phone:user.phone,address:user.address};
+}
+function registerAccount(form){
+  if(!form||typeof form!=='object')throw Error('Please complete the sign-up form.');
+  const email=normalizedEmail_(form.email);
+  const name=safe_(form.name,80),phone=safe_(form.phone,32),address=safe_(form.address,500);
+  const birthdate=String(form.birthdate||'');
+  const password=String(form.password||'');
+  if(name.length<2||phone.length<7||address.length<12)throw Error('Enter your name, phone number and full address.');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(birthdate)||isNaN(Date.parse(birthdate))||new Date(birthdate)>new Date())throw Error('Enter a valid birthdate.');
+  if(password.length<12||password.length>128)throw Error('Use a password with 12–128 characters.');
+  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  try{
+    const sheet=sheet_('Accounts',ACCOUNT_HEADERS);
+    const rows=sheet.getDataRange().getValues();
+    if(rows.slice(1).some(row=>String(row[1]).toLowerCase()===email))throw Error('An account already uses this email. Please log in.');
+    const id='AC-'+Utilities.getUuid().slice(0,12).toUpperCase(),salt=Utilities.getUuid()+Utilities.getUuid();
+    const row=[id,email,name,new Date(),new Date(),salt,passwordHash_(password,salt),birthdate,phone,address];
+    sheet.appendRow(row);
+    return sessionFor_(row);
+  }finally{lock.releaseLock();}
+}
+function loginAccount(email,password){
+  email=normalizedEmail_(email);
+  password=String(password||'');
+  const cache=CacheService.getScriptCache();
+  const failKey='login_fail_'+key_(email);
+  if(Number(cache.get(failKey)||0)>=5)throw Error('Too many attempts. Try again in 15 minutes.');
+  const sheet=sheet_('Accounts',ACCOUNT_HEADERS);
+  const rows=sheet.getDataRange().getValues();
+  let account=null,index=-1;
+  for(let i=1;i<rows.length;i++)if(String(rows[i][1]).toLowerCase()===email){account=rows[i];index=i+1;break;}
+  let valid=false;
+  if(account&&String(account[5]||'')&&String(account[6]||'')){
+    const received=passwordHash_(password,String(account[5]));
+    const expected=String(account[6]);
+    // Compare entire digests without an early exit.
+    let diff=received.length^expected.length;
+    for(let i=0;i<Math.max(received.length,expected.length);i++)diff|=(received.charCodeAt(i)||0)^(expected.charCodeAt(i)||0);
+    valid=diff===0;
+  }
+  if(!valid){
+    cache.put(failKey,String(Number(cache.get(failKey)||0)+1),900);
+    throw Error('Incorrect email or password.');
+  }
+  cache.remove(failKey);
+  sheet.getRange(index,5).setValue(new Date());
+  return sessionFor_(account);
+}
+function logoutAccount(token){
+  if(typeof token==='string')CacheService.getScriptCache().remove('session_'+key_(token));
+  return {ok:true};
 }
 function user_(token){
   if(typeof token!=='string'||token.length<40)throw Error('Please sign in again.');
@@ -96,7 +136,7 @@ function user_(token){
 }
 function getAccount(token){
   const user=user_(token);
-  return {email:user.email,name:user.name};
+  return {email:user.email,name:user.name,phone:user.phone,address:user.address};
 }
 function placeOrder(token,details,items){
   const user=user_(token);
