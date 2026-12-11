@@ -37,6 +37,14 @@ textarea{min-height:88px}button{background:#eee;color:#111;border:0;padding:13px
 <button type="submit">Create account</button>
 <p class="hint">Your personal information will be used to manage your account and order requests. No payment details are collected.</p>
 </form>
+<form id="verifySignupForm" class="hide" onsubmit="event.preventDefault();verifySignUp()">
+<h2>Verify your email</h2>
+<p id="verifyEmailText" class="hint">Enter the six-digit code we emailed you. Your account will be created after verification.</p>
+<label>Verification code<input id="signupCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" placeholder="123456" required></label>
+<button id="verifySignupBtn" type="submit">Verify email &amp; create account</button>
+<button type="button" class="secondary" onclick="backToSignup()">Back to sign up</button>
+<p class="hint">Code expires in 10 minutes. For a new code, go back and submit your sign-up details again after 90 seconds.</p>
+</form>
 </section>
 <section id="accountHome" class="hide"><h2>My account</h2><p id="accountGreeting"></p><p class="hint">Your account is signed in. You can now select a shirt and proceed to checkout from the bag.</p><button class="secondary" onclick="logout()">Sign out</button></section>
 <section id="checkout" class="hide">
@@ -65,17 +73,53 @@ const $=id=>document.getElementById(id);
 function status(message){$('status').textContent=message}
 function done(fn){return result=>{status('');fn(result)}}
 function fail(err){status(err&&err.message?err.message:'Something went wrong. Please try again.')}
+let signupChallenge='';
 function setAuthMode(mode){
+ signupChallenge='';
+ $('verifySignupForm').classList.add('hide');
  $('loginForm').classList.toggle('hide',mode!=='login');
  $('signupForm').classList.toggle('hide',mode!=='signup');
  $('loginTab').classList.toggle('active-tab',mode==='login');
  $('signupTab').classList.toggle('active-tab',mode==='signup');
  status('');
 }
+function backToSignup(){
+ signupChallenge='';
+ $('verifySignupForm').classList.add('hide');
+ $('signupForm').classList.remove('hide');
+ $('signupCode').value='';
+ status('');
+}
 function signUp(){
- status('Creating your account...');
+ status('Sending your verification code...');
+ const btn=$('signupForm').querySelector('button[type="submit"]');
+ btn.disabled=true;
  const form={name:$('signupName').value,email:$('signupEmail').value,password:$('signupPassword').value,birthdate:$('signupBirthdate').value,phone:$('signupPhone').value,address:$('signupAddress').value};
- google.script.run.withSuccessHandler(done(x=>{token=x.token;sessionStorage.setItem('arveLogin',token);$('signupPassword').value='';showAccount(x)})).withFailureHandler(fail).registerAccount(form);
+ google.script.run.withSuccessHandler(result=>{
+  btn.disabled=false;
+  signupChallenge=result.challenge;
+  $('verifyEmailText').textContent='We sent a six-digit code to '+result.email+'. Enter it below to confirm your email and create your account.';
+  $('signupForm').classList.add('hide');
+  $('verifySignupForm').classList.remove('hide');
+  $('signupCode').value='';
+  status(result.message);
+ }).withFailureHandler(err=>{btn.disabled=false;fail(err)}).sendSignupCode(form);
+}
+function verifySignUp(){
+ if(!signupChallenge){status('Please request a new verification code.');return}
+ const btn=$('verifySignupBtn');btn.disabled=true;status('Verifying your email...');
+ google.script.run.withSuccessHandler(result=>{
+  btn.disabled=false;
+  signupChallenge='';
+  token=result.token;
+  sessionStorage.setItem('arveLogin',token);
+  $('signupPassword').value='';
+  $('signupCode').value='';
+  $('verifySignupForm').classList.add('hide');
+  status('Email verified. Your account is ready.');
+  showAccount(result);
+ }).withFailureHandler(err=>{btn.disabled=false;fail(err)})
+ .verifySignupCode(signupChallenge,$('signupCode').value);
 }
 function login(){
  status('Signing in...');
