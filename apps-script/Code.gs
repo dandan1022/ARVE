@@ -31,7 +31,7 @@ function doGet(e){
     if(Array.isArray(raw))cart=raw.slice(0,25).filter(x=>x&&VALID_COLLECTIONS.includes(x.collection)&&VALID_COLORS.includes(x.color)&&VALID_SIZES.includes(x.size)).map(x=>({collection:x.collection,color:x.color,size:x.size}));
   }catch(err){}
   return HtmlService.createHtmlOutputFromFile('Index')
-    .append('<script>window.ARVE_INITIAL_CART='+JSON.stringify(cart)+';<\\/script>'.replace('\\/','/'))
+    .append('<script>cartItems='+JSON.stringify(cart)+';renderCart();</script>')
     .setTitle('ARVÉ · Account & Checkout')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
