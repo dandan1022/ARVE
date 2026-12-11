@@ -6,7 +6,7 @@
  * Before public launch, use a managed auth service and independent security review.
  * COD orders are recorded in Sheets; no online payments are processed.
  */
-const ACCOUNT_HEADERS = ['Account ID','Email','Name','Created At','Last Login','Password Salt','Password Hash','Birthdate','Phone','Address'];
+const ACCOUNT_HEADERS = ['Account ID','Email','Name','Created At','Last Login','Password Salt','Password Hash','Birthdate','Phone','Address','Email Verified At'];
 const ORDER_HEADERS = ['Order ID','Created At','Account ID','Email','Customer Name','Phone','Delivery Address','Items JSON','Item Count','Status','Notes','Prices JSON','Subtotal PHP','Payment Method'];
 const VALID_COLLECTIONS = ['Orbit','Essential','Long Sleeve'];
 const VALID_COLORS = ['Burgundy','Stone','Charcoal','Plum','Navy','Forest'];
@@ -165,7 +165,7 @@ function verifySignupCode(challenge,code){
     }
     const id='AC-'+Utilities.getUuid().slice(0,12).toUpperCase();
     const row=[id,pending.email,pending.name,new Date(),new Date(),
-       pending.salt,pending.passwordHash,pending.birthdate,pending.phone,pending.address];
+       pending.salt,pending.passwordHash,pending.birthdate,pending.phone,pending.address,new Date()];
     sheet.appendRow(row);
     cache.remove(key);
     return sessionFor_(row);
