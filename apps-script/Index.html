@@ -6,14 +6,28 @@ textarea{min-height:88px}button{background:#eee;color:#111;border:0;padding:13px
 .secondary{background:transparent;color:#ddd;border:1px solid #555}
 .small{font-size:12px;letter-spacing:2px;color:#aaa}.hide{display:none}
 .item{border-top:1px solid #38383c;padding:9px 0}.cart-total{font-weight:bold;color:#fff;font-size:17px;margin:15px 0 5px}#status{white-space:pre-wrap;min-height:25px;color:#eee}
+.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:22px 0 24px}.auth-tabs button{background:transparent;color:#ddd;border:1px solid #444}.auth-tabs .active-tab{background:#eee;color:#111;border-color:#eee}form h2{margin:0 0 20px}.hide{display:none!important}
 </style></head><body>
 <div class="small">EST. 2026 / DROP 001</div><h1>ARVÉ</h1><div class="hint">YOUR ACCOUNT & CHECKOUT</div>
 <section id="login">
-<h2>Sign in or create an account</h2><p>Enter your email. We'll send a one-time code—no password required.</p>
-<label>Email<input id="email" type="email" autocomplete="email" placeholder="you@example.com"></label>
-<label>Name (new customers only)<input id="name" autocomplete="name" placeholder="Your name"></label>
-<button onclick="sendCode()">Email me a sign-in code</button>
-<div id="verify" class="hide"><label>Six-digit code<input id="code" type="text" inputmode="numeric" maxlength="6" placeholder="123456"></label><button onclick="verifyCode()">Verify and sign in</button></div>
+<div class="auth-tabs" role="tablist" aria-label="Account access"><button id="loginTab" class="active-tab" type="button" onclick="setAuthMode('login')">Log in</button><button id="signupTab" type="button" onclick="setAuthMode('signup')">Sign up</button></div>
+<form id="loginForm" onsubmit="event.preventDefault();login()">
+<h2>Welcome back</h2>
+<label>Email<input id="loginEmail" type="email" autocomplete="email" maxlength="180" required placeholder="you@example.com"></label>
+<label>Password<input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Your password"></label>
+<button type="submit">Log in</button>
+</form>
+<form id="signupForm" class="hide" onsubmit="event.preventDefault();signUp()">
+<h2>Create an account</h2>
+<label>Full name<input id="signupName" autocomplete="name" maxlength="80" required></label>
+<label>Email<input id="signupEmail" type="email" autocomplete="email" maxlength="180" required></label>
+<label>Password<input id="signupPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required placeholder="At least 12 characters"></label>
+<label>Birthdate<input id="signupBirthdate" type="date" autocomplete="bday" required></label>
+<label>Phone number<input id="signupPhone" type="tel" autocomplete="tel" maxlength="32" required></label>
+<label>Delivery address<textarea id="signupAddress" autocomplete="street-address" maxlength="500" required></textarea></label>
+<button type="submit">Create account</button>
+<p class="hint">Your personal information will be used to manage your account and order requests. No payment details are collected.</p>
+</form>
 </section>
 <section id="checkout" class="hide">
 <p id="greeting"></p><button class="secondary" onclick="logout()">Sign out</button>
@@ -32,21 +46,29 @@ const $=id=>document.getElementById(id);
 function status(message){$('status').textContent=message}
 function done(fn){return result=>{status('');fn(result)}}
 function fail(err){status(err&&err.message?err.message:'Something went wrong. Please try again.')}
-function sendCode(){
- status('Sending your sign-in code...');
- google.script.run.withSuccessHandler(done(x=>{$('verify').classList.remove('hide');status(x.message)})).withFailureHandler(fail).sendLoginCode($('email').value);
+function setAuthMode(mode){
+ $('loginForm').classList.toggle('hide',mode!=='login');
+ $('signupForm').classList.toggle('hide',mode!=='signup');
+ $('loginTab').classList.toggle('active-tab',mode==='login');
+ $('signupTab').classList.toggle('active-tab',mode==='signup');
+ status('');
 }
-function verifyCode(){
- status('Verifying...');
- google.script.run.withSuccessHandler(done(x=>{token=x.token;sessionStorage.setItem('arveLogin',token);showAccount(x)})).withFailureHandler(fail).verifyLoginCode($('email').value,$('code').value,$('name').value);
+function signUp(){
+ status('Creating your account...');
+ const form={name:$('signupName').value,email:$('signupEmail').value,password:$('signupPassword').value,birthdate:$('signupBirthdate').value,phone:$('signupPhone').value,address:$('signupAddress').value};
+ google.script.run.withSuccessHandler(done(x=>{token=x.token;sessionStorage.setItem('arveLogin',token);$('signupPassword').value='';showAccount(x)})).withFailureHandler(fail).registerAccount(form);
+}
+function login(){
+ status('Signing in...');
+ google.script.run.withSuccessHandler(done(x=>{token=x.token;sessionStorage.setItem('arveLogin',token);$('loginPassword').value='';showAccount(x)})).withFailureHandler(fail).loginAccount($('loginEmail').value,$('loginPassword').value);
 }
 function showAccount(x){
  $('login').classList.add('hide');$('checkout').classList.remove('hide');
  $('greeting').textContent='Signed in as '+x.email;
- $('fullName').value=x.name||'';renderCart();
+ $('fullName').value=x.name||'';$('phone').value=x.phone||'';$('address').value=x.address||'';renderCart();
  window.top.postMessage({type:'arve-auth-success'},'https://dandan1022.github.io');
 }
-function logout(){token='';sessionStorage.removeItem('arveLogin');$('checkout').classList.add('hide');$('login').classList.remove('hide');status('Signed out.');window.top.postMessage({type:'arve-auth-logout'},'https://dandan1022.github.io')}
+function logout(){const previous=token;token='';sessionStorage.removeItem('arveLogin');$('checkout').classList.add('hide');$('login').classList.remove('hide');$('loginPassword').value='';$('signupPassword').value='';setAuthMode('login');status('Signed out.');google.script.run.withFailureHandler(()=>{}).logoutAccount(previous);window.top.postMessage({type:'arve-auth-logout'},'https://dandan1022.github.io')}
 function priceFor(collection){return collection==='Long Sleeve'?599:399}
 function pesos(n){return '₱'+Number(n).toLocaleString('en-PH')}
 function renderCart(){
