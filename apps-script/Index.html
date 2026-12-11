@@ -5,7 +5,7 @@ input,textarea{width:100%;border:1px solid #444;background:#1c1c21;color:#fff;bo
 textarea{min-height:88px}button{background:#eee;color:#111;border:0;padding:13px 18px;cursor:pointer;width:100%;font:inherit;margin:7px 0}
 .secondary{background:transparent;color:#ddd;border:1px solid #555}
 .small{font-size:12px;letter-spacing:2px;color:#aaa}.hide{display:none}
-.item{border-top:1px solid #38383c;padding:9px 0}#status{white-space:pre-wrap;min-height:25px;color:#eee}
+.item{border-top:1px solid #38383c;padding:9px 0}.cart-total{font-weight:bold;color:#fff;font-size:17px;margin:15px 0 5px}#status{white-space:pre-wrap;min-height:25px;color:#eee}
 </style></head><body>
 <div class="small">EST. 2026 / DROP 001</div><h1>ARVÉ</h1><div class="hint">YOUR ACCOUNT & CHECKOUT</div>
 <section id="login">
@@ -18,7 +18,7 @@ textarea{min-height:88px}button{background:#eee;color:#111;border:0;padding:13px
 <section id="checkout" class="hide">
 <p id="greeting"></p><button class="secondary" onclick="logout()">Sign out</button>
 <h2>Your order request</h2><div id="cart"></div>
-<p class="hint">Prices are to be announced. This sends an order request, not a payment or confirmed purchase.</p>
+<p class="hint">Orbit and Essential: ₱399 each. Long Sleeve: ₱599 each. Shipping is not included. This submits an order request, not a payment.</p>
 <label>Full name<input id="fullName" autocomplete="name"></label>
 <label>Phone<input id="phone" type="tel" autocomplete="tel"></label>
 <label>Full delivery address<textarea id="address" autocomplete="street-address"></textarea></label>
@@ -47,10 +47,12 @@ function showAccount(x){
  window.top.postMessage({type:'arve-auth-success'},'https://dandan1022.github.io');
 }
 function logout(){token='';sessionStorage.removeItem('arveLogin');$('checkout').classList.add('hide');$('login').classList.remove('hide');status('Signed out.');window.top.postMessage({type:'arve-auth-logout'},'https://dandan1022.github.io')}
+function priceFor(collection){return collection==='Long Sleeve'?599:399}
+function pesos(n){return '₱'+Number(n).toLocaleString('en-PH')}
 function renderCart(){
  $('cart').replaceChildren();
  if(!cartItems.length){$('cart').textContent='Your bag is empty. Choose a shirt on the ARVÉ website first.';return}
- cartItems.forEach(x=>{const d=document.createElement('div');d.className='item';d.textContent=x.collection+' / '+x.color+' / '+x.size;$('cart').appendChild(d)})
+ cartItems.forEach(x=>{const d=document.createElement('div');d.className='item';d.textContent=x.collection+' / '+x.color+' / '+x.size+' — '+pesos(priceFor(x.collection));$('cart').appendChild(d)});const total=document.createElement('p');total.className='cart-total';total.textContent='Subtotal: '+pesos(cartItems.reduce((sum,x)=>sum+priceFor(x.collection),0));$('cart').appendChild(total)
 }
 function place(){
  if(!cartItems.length){status('Please add shirts to your bag first.');return}
