@@ -7,6 +7,7 @@ textarea{min-height:88px}button{background:#eee;color:#111;border:0;padding:13px
 .small{font-size:12px;letter-spacing:2px;color:#aaa}.hide{display:none}
 .item{border-top:1px solid #38383c;padding:9px 0}.cart-total{font-weight:bold;color:#fff;font-size:17px;margin:15px 0 5px}#status{white-space:pre-wrap;min-height:25px;color:#eee}
 .auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:22px 0 24px}.auth-tabs button{background:transparent;color:#ddd;border:1px solid #444}.auth-tabs .active-tab{background:#eee;color:#111;border-color:#eee}form h2{margin:0 0 20px}.hide{display:none!important}
+.payment-choice{border:1px solid #ffffff40;border-radius:6px;padding:14px;margin:16px 0;background:#1b1b20}.payment-choice p{margin:8px 0 0;color:#dedede}.order-ref{font-size:15px;color:#fff;border-top:1px solid #444;padding-top:16px}.item{line-height:1.65}
 </style></head><body>
 <div class="small">EST. 2026 / DROP 001</div><h1>ARVÉ</h1><div class="hint">YOUR ACCOUNT & CHECKOUT</div>
 <section id="login">
@@ -31,13 +32,21 @@ textarea{min-height:88px}button{background:#eee;color:#111;border:0;padding:13px
 </section>
 <section id="checkout" class="hide">
 <p id="greeting"></p><button class="secondary" onclick="logout()">Sign out</button>
-<h2>Your order request</h2><div id="cart"></div>
-<p class="hint">Orbit and Essential: ₱399 each. Long Sleeve: ₱599 each. Shipping is not included. This submits an order request, not a payment.</p>
-<label>Full name<input id="fullName" autocomplete="name"></label>
-<label>Phone<input id="phone" type="tel" autocomplete="tel"></label>
-<label>Full delivery address<textarea id="address" autocomplete="street-address"></textarea></label>
+<div id="checkoutReview">
+<h2>Review your order</h2>
+<div id="cart"></div>
+<p class="hint">Shipping fee will be confirmed before dispatch.</p>
+<h2>Delivery details</h2>
+<label>Email<input id="checkoutEmail" type="email" readonly></label>
+<label>Full name<input id="fullName" autocomplete="name" required></label>
+<label>Phone number<input id="phone" type="tel" autocomplete="tel" required></label>
+<label>Delivery address<textarea id="address" autocomplete="street-address" required></textarea></label>
 <label>Notes (optional)<textarea id="notes"></textarea></label>
-<button onclick="place()">Submit order request</button>
+<div class="payment-choice"><strong>Payment Method</strong><p>✓ Cash on Delivery (COD) only</p></div>
+<button id="confirmOrderBtn" onclick="place()">Confirm COD Order</button>
+<p class="hint">Your order is recorded when you press Confirm. ARVÉ will contact you about availability and shipping.</p>
+</div>
+<div id="orderSuccess" class="hide" role="status" aria-live="polite"><h2>Order placed!</h2><p id="successMessage"></p><p id="orderReference" class="order-ref"></p><button class="secondary" onclick="window.top.location.href='https://dandan1022.github.io/ARVE/'">Back to shop</button></div>
 </section>
 <p id="status" role="status" aria-live="polite"></p>
 <script>
@@ -65,7 +74,7 @@ function login(){
 function showAccount(x){
  $('login').classList.add('hide');$('checkout').classList.remove('hide');
  $('greeting').textContent='Signed in as '+x.email;
- $('fullName').value=x.name||'';$('phone').value=x.phone||'';$('address').value=x.address||'';renderCart();
+ $('checkoutEmail').value=x.email||'';$('fullName').value=x.name||'';$('phone').value=x.phone||'';$('address').value=x.address||'';renderCart();
  window.top.postMessage({type:'arve-auth-success'},'https://dandan1022.github.io');
 }
 function logout(){const previous=token;token='';sessionStorage.removeItem('arveLogin');$('checkout').classList.add('hide');$('login').classList.remove('hide');$('loginPassword').value='';$('signupPassword').value='';setAuthMode('login');status('Signed out.');google.script.run.withFailureHandler(()=>{}).logoutAccount(previous);window.top.postMessage({type:'arve-auth-logout'},'https://dandan1022.github.io')}
@@ -74,21 +83,36 @@ function pesos(n){return '₱'+Number(n).toLocaleString('en-PH')}
 function renderCart(){
  $('cart').replaceChildren();
  if(!cartItems.length){$('cart').textContent='Your bag is empty. Choose a shirt on the ARVÉ website first.';return}
- cartItems.forEach(x=>{const d=document.createElement('div');d.className='item';d.textContent=x.collection+' / '+x.color+' / '+x.size+' — '+pesos(priceFor(x.collection));$('cart').appendChild(d)});const total=document.createElement('p');total.className='cart-total';total.textContent='Subtotal: '+pesos(cartItems.reduce((sum,x)=>sum+priceFor(x.collection),0));$('cart').appendChild(total)
+ cartItems.forEach(x=>{
+  const d=document.createElement('div');d.className='item';
+  d.textContent=x.collection+' / '+x.color+' / '+x.size+' × '+x.quantity+' — '+pesos(priceFor(x.collection)*x.quantity);
+  $('cart').appendChild(d);
+ });
+ const total=document.createElement('p');total.className='cart-total';
+ total.textContent='Subtotal: '+pesos(cartItems.reduce((sum,x)=>sum+priceFor(x.collection)*x.quantity,0));
+ $('cart').appendChild(total);
 }
 function place(){
+ if(!token){status('Please log in to proceed.');return}
  if(!cartItems.length){status('Please add shirts to your bag first.');return}
- status('Saving your order request...');
- const details={name:$('fullName').value,phone:$('phone').value,address:$('address').value,notes:$('notes').value};
- google.script.run.withSuccessHandler(done(r=>{
-  status(r.message+'\nReference: '+r.orderId);
-  cartItems=[];renderCart();window.top.postMessage({type:'arve-order-placed'},'https://dandan1022.github.io');
- })).withFailureHandler(fail).placeOrder(token,details,cartItems);
+ const details={name:$('fullName').value.trim(),phone:$('phone').value.trim(),address:$('address').value.trim(),notes:$('notes').value.trim(),paymentMethod:'COD'};
+ if(details.name.length<2||details.phone.length<7||details.address.length<12){status('Please complete your name, phone and delivery address.');return}
+ const btn=$('confirmOrderBtn');btn.disabled=true;btn.textContent='Placing your order...';status('');
+ google.script.run.withSuccessHandler(result=>{
+  btn.disabled=false;btn.textContent='Confirm COD Order';
+  if(!result||!result.ok){status('Unable to place the order. Please try again.');return}
+  $('checkoutReview').classList.add('hide');$('orderSuccess').classList.remove('hide');
+  $('successMessage').textContent=result.message;
+  $('orderReference').textContent='Order number: '+result.orderId+' · Subtotal: '+pesos(result.subtotalPHP)+' · Cash on Delivery';
+  cartItems=[];window.top.postMessage({type:'arve-order-placed'},'https://dandan1022.github.io');
+ }).withFailureHandler(err=>{
+  btn.disabled=false;btn.textContent='Confirm COD Order';fail(err);
+ }).placeOrder(token,details,cartItems);
 }
 window.addEventListener('message',event=>{
  if(event.origin!=='https://dandan1022.github.io')return;
  if(event.data&&event.data.type==='arve-cart'&&Array.isArray(event.data.items)){
-  cartItems=event.data.items.filter(x=>x&&typeof x.collection==='string'&&typeof x.color==='string'&&typeof x.size==='string').slice(0,25);
+  cartItems=event.data.items.filter(x=>x&&typeof x.collection==='string'&&typeof x.color==='string'&&typeof x.size==='string'&&Number.isInteger(Number(x.quantity))&&Number(x.quantity)>=1&&Number(x.quantity)<=25).slice(0,25).map(x=>({collection:x.collection,color:x.color,size:x.size,quantity:Number(x.quantity)}));
   renderCart();
  }
 });
