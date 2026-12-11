@@ -8,6 +8,14 @@ textarea{min-height:88px}button{background:#eee;color:#111;border:0;padding:13px
 .item{border-top:1px solid #38383c;padding:9px 0}.cart-total{font-weight:bold;color:#fff;font-size:17px;margin:15px 0 5px}#status{white-space:pre-wrap;min-height:25px;color:#eee}
 .auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:22px 0 24px}.auth-tabs button{background:transparent;color:#ddd;border:1px solid #444}.auth-tabs .active-tab{background:#eee;color:#111;border-color:#eee}form h2{margin:0 0 20px}.hide{display:none!important}
 .payment-choice{border:1px solid #ffffff40;border-radius:6px;padding:14px;margin:16px 0;background:#1b1b20}.payment-choice p{margin:8px 0 0;color:#dedede}.order-ref{font-size:15px;color:#fff;border-top:1px solid #444;padding-top:16px}.item{line-height:1.65}
+
+.checkout-product{display:flex;align-items:center;gap:15px;padding:15px 0;border-bottom:1px solid #37373c}
+.checkout-product-image{display:block;flex:0 0 112px;width:112px;height:120px;object-fit:contain;object-position:center;background:radial-gradient(ellipse at center,#292a2f,#151518);border-radius:7px}
+.checkout-product-details{min-width:0;flex:1}
+.checkout-product-details strong{font-size:15px}
+.checkout-product-details p{font-size:13px;color:#bcbcc2;line-height:1.55;margin:8px 0}
+.checkout-product-details .checkout-item-price{color:#f2f2f3;font-weight:600}
+@media(max-width:480px){.checkout-product-image{width:84px;height:96px;flex-basis:84px}.checkout-product{gap:10px}.checkout-product-details strong{font-size:14px}}
 </style></head><body>
 <div id="accountBrand"><div class="small">EST. 2026 / DROP 001</div><h1>ARVÉ</h1></div><div id="viewTitle" class="hint">YOUR ACCOUNT</div>
 <section id="login">
@@ -103,17 +111,38 @@ function logout(){
 }
 function priceFor(collection){return collection==='Long Sleeve'?599:399}
 function pesos(n){return '₱'+Number(n).toLocaleString('en-PH')}
+const PRODUCT_IMAGES={
+ Orbit:{Burgundy:1,Stone:2,Charcoal:3,Plum:4,Navy:5,Forest:6},
+ Essential:{Charcoal:7,Burgundy:8,Forest:9,Stone:10,Plum:11,Navy:12},
+ 'Long Sleeve':{Charcoal:13,Burgundy:14,Forest:15,Stone:16,Plum:17,Navy:18}
+};
 function renderCart(){
- $('cart').replaceChildren();
- if(!cartItems.length){$('cart').textContent='Your bag is empty. Choose a shirt on the ARVÉ website first.';return}
+ const root=$('cart');root.replaceChildren();
+ if(!cartItems.length){
+  root.textContent='Your bag is empty. Choose a shirt on the ARVÉ website first.';
+  return;
+ }
  cartItems.forEach(x=>{
-  const d=document.createElement('div');d.className='item';
-  d.textContent=x.collection+' / '+x.color+' / '+x.size+' × '+x.quantity+' — '+pesos(priceFor(x.collection)*x.quantity);
-  $('cart').appendChild(d);
+  const card=document.createElement('div');card.className='checkout-product';
+  const imageNumber=PRODUCT_IMAGES[x.collection]&&PRODUCT_IMAGES[x.collection][x.color];
+  if(imageNumber){
+   const img=document.createElement('img');
+   img.src='https://dandan1022.github.io/ARVE/assets/product-'+String(imageNumber).padStart(2,'0')+'.webp';
+   img.alt=x.collection+' '+x.color+' shirt';
+   img.className='checkout-product-image';
+   img.loading='lazy';
+   card.appendChild(img);
+  }
+  const details=document.createElement('div');details.className='checkout-product-details';
+  const name=document.createElement('strong');name.textContent=x.collection+' / '+x.color;
+  const specs=document.createElement('p');specs.textContent='Color: '+x.color+'  ·  Size: '+x.size+'  ·  Qty: '+x.quantity;
+  const price=document.createElement('p');price.className='checkout-item-price';
+  price.textContent=pesos(priceFor(x.collection))+' each  ·  '+pesos(priceFor(x.collection)*x.quantity)+' total';
+  details.append(name,specs,price);card.appendChild(details);root.appendChild(card);
  });
  const total=document.createElement('p');total.className='cart-total';
  total.textContent='Subtotal: '+pesos(cartItems.reduce((sum,x)=>sum+priceFor(x.collection)*x.quantity,0));
- $('cart').appendChild(total);
+ root.appendChild(total);
 }
 function place(){
  if(!token){status('Please log in to proceed.');return}
