@@ -1,0 +1,72 @@
+<!DOCTYPE html><html><head><base target="_top"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+*{box-sizing:border-box}body{margin:0;background:#101012;color:#f3f3f4;font:14px Arial,sans-serif;padding:24px;line-height:1.5}
+h1{font:normal 34px Georgia,serif;letter-spacing:4px;margin:6px 0 10px}h2{font:normal 27px Georgia,serif}p,.hint{color:#b2b2b8}
+input,textarea{width:100%;border:1px solid #444;background:#1c1c21;color:#fff;border-radius:4px;padding:13px;margin:7px 0 14px;font:inherit}
+textarea{min-height:88px}button{background:#eee;color:#111;border:0;padding:13px 18px;cursor:pointer;width:100%;font:inherit;margin:7px 0}
+.secondary{background:transparent;color:#ddd;border:1px solid #555}
+.small{font-size:12px;letter-spacing:2px;color:#aaa}.hide{display:none}
+.item{border-top:1px solid #38383c;padding:9px 0}#status{white-space:pre-wrap;min-height:25px;color:#eee}
+</style></head><body>
+<div class="small">EST. 2026 / DROP 001</div><h1>ARVÉ</h1><div class="hint">YOUR ACCOUNT & CHECKOUT</div>
+<section id="login">
+<h2>Sign in or create an account</h2><p>Enter your email. We'll send a one-time code—no password required.</p>
+<label>Email<input id="email" type="email" autocomplete="email" placeholder="you@example.com"></label>
+<label>Name (new customers only)<input id="name" autocomplete="name" placeholder="Your name"></label>
+<button onclick="sendCode()">Email me a sign-in code</button>
+<div id="verify" class="hide"><label>Six-digit code<input id="code" type="text" inputmode="numeric" maxlength="6" placeholder="123456"></label><button onclick="verifyCode()">Verify and sign in</button></div>
+</section>
+<section id="checkout" class="hide">
+<p id="greeting"></p><button class="secondary" onclick="logout()">Sign out</button>
+<h2>Your order request</h2><div id="cart"></div>
+<p class="hint">Prices are to be announced. This sends an order request, not a payment or confirmed purchase.</p>
+<label>Full name<input id="fullName" autocomplete="name"></label>
+<label>Phone<input id="phone" type="tel" autocomplete="tel"></label>
+<label>Full delivery address<textarea id="address" autocomplete="street-address"></textarea></label>
+<label>Notes (optional)<textarea id="notes"></textarea></label>
+<button onclick="place()">Submit order request</button>
+</section>
+<p id="status" role="status" aria-live="polite"></p>
+<script>
+let token=sessionStorage.getItem('arveLogin')||'',cartItems=[];
+const $=id=>document.getElementById(id);
+function status(message){$('status').textContent=message}
+function done(fn){return result=>{status('');fn(result)}}
+function fail(err){status(err&&err.message?err.message:'Something went wrong. Please try again.')}
+function sendCode(){
+ status('Sending your sign-in code...');
+ google.script.run.withSuccessHandler(done(x=>{$('verify').classList.remove('hide');status(x.message)})).withFailureHandler(fail).sendLoginCode($('email').value);
+}
+function verifyCode(){
+ status('Verifying...');
+ google.script.run.withSuccessHandler(done(x=>{token=x.token;sessionStorage.setItem('arveLogin',token);showAccount(x)})).withFailureHandler(fail).verifyLoginCode($('email').value,$('code').value,$('name').value);
+}
+function showAccount(x){
+ $('login').classList.add('hide');$('checkout').classList.remove('hide');
+ $('greeting').textContent='Signed in as '+x.email;
+ $('fullName').value=x.name||'';renderCart();
+}
+function logout(){token='';sessionStorage.removeItem('arveLogin');$('checkout').classList.add('hide');$('login').classList.remove('hide');status('Signed out.')}
+function renderCart(){
+ $('cart').replaceChildren();
+ if(!cartItems.length){$('cart').textContent='Your bag is empty. Choose a shirt on the ARVÉ website first.';return}
+ cartItems.forEach(x=>{const d=document.createElement('div');d.className='item';d.textContent=x.collection+' / '+x.color+' / '+x.size;$('cart').appendChild(d)})
+}
+function place(){
+ if(!cartItems.length){status('Please add shirts to your bag first.');return}
+ status('Saving your order request...');
+ const details={name:$('fullName').value,phone:$('phone').value,address:$('address').value,notes:$('notes').value};
+ google.script.run.withSuccessHandler(done(r=>{
+  status(r.message+'\nReference: '+r.orderId);
+  cartItems=[];renderCart();window.parent.postMessage({type:'arve-order-placed'},'*');
+ })).withFailureHandler(fail).placeOrder(token,details,cartItems);
+}
+window.addEventListener('message',event=>{
+ if(event.origin!=='https://dandan1022.github.io')return;
+ if(event.data&&event.data.type==='arve-cart'&&Array.isArray(event.data.items)){
+  cartItems=event.data.items.filter(x=>x&&typeof x.collection==='string'&&typeof x.color==='string'&&typeof x.size==='string').slice(0,25);
+  renderCart();
+ }
+});
+window.parent.postMessage({type:'arve-checkout-ready'},'*');
+if(token)google.script.run.withSuccessHandler(showAccount).withFailureHandler(()=>logout()).getAccount(token);
+</script></body></html>
