@@ -74,13 +74,14 @@ function openCheckout(){
   const iframe=document.createElement('iframe');
   iframe.id='checkoutIframe';iframe.title='ARVÉ secure sign-in and order request';
   iframe.referrerPolicy='strict-origin-when-cross-origin';
-  iframe.src=url;iframe.onload=syncCheckoutCart;content.appendChild(iframe);
+  const orderItems=bag.map(b=>({collection:items[b.i].collection,color:items[b.i].name,size:b.size}));
+  iframe.src=url+'?cart='+encodeURIComponent(JSON.stringify(orderItems));content.appendChild(iframe);
  }
  if(!d.open)d.showModal();
 }
 window.addEventListener('message',event=>{
  const iframe=document.getElementById('checkoutIframe');
- if(!iframe||event.source!==iframe.contentWindow||!event.data)return;
+ if(!iframe||!event.data||!event.origin.endsWith('.googleusercontent.com'))return;
  if(event.data.type==='arve-checkout-ready')syncCheckoutCart();
  if(event.data.type==='arve-order-placed'){
   bag=[];document.getElementById('count').textContent='0';
