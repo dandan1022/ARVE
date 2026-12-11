@@ -97,12 +97,12 @@ function refreshBagCount(){document.querySelector('#count').textContent=bagQuant
 function add(){
  if(!size)return;
  const matching=bag.find(b=>b.i===selected&&b.size===size);
- if(matching){matching.qty=Math.min(25,(matching.qty||1)+1)}else if(bagQuantity()<25){bag.push({i:selected,size,qty:1})}
+ if(matching){if(bagQuantity()<25)matching.qty=(matching.qty||1)+1}else if(bagQuantity()<25){bag.push({i:selected,size,qty:1})}
  refreshBagCount();showBag()
 }
 function changeBagQuantity(index,delta){
  const b=bag[index];if(!b)return;
- b.qty=Math.min(25,Math.max(0,(b.qty||1)+delta));
+ b.qty=Math.min(25,Math.max(0,(b.qty||1)+(delta>0&&bagQuantity()>=25?0:delta)));
  if(!b.qty)bag.splice(index,1);
  refreshBagCount();showBag()
 }
