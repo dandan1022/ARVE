@@ -6,10 +6,11 @@
  * Order requests do NOT charge customers; pricing/payment is not configured.
  */
 const ACCOUNT_HEADERS = ['Account ID','Email','Name','Created At','Last Login'];
-const ORDER_HEADERS = ['Order ID','Created At','Account ID','Email','Customer Name','Phone','Delivery Address','Items JSON','Item Count','Status','Notes'];
+const ORDER_HEADERS = ['Order ID','Created At','Account ID','Email','Customer Name','Phone','Delivery Address','Items JSON','Item Count','Status','Notes','Prices JSON','Subtotal PHP'];
 const VALID_COLLECTIONS = ['Orbit','Essential','Long Sleeve'];
 const VALID_COLORS = ['Burgundy','Stone','Charcoal','Plum','Navy','Forest'];
 const VALID_SIZES = ['S','M','L','XL','XXL'];
+const PRICE_PHP = {Orbit:399,Essential:399,'Long Sleeve':599};
 function sheet_(name, headers) {
   const ss=SpreadsheetApp.getActiveSpreadsheet();
   if(!ss) throw new Error('Open this script from your Google Sheet.');
@@ -108,15 +109,15 @@ function placeOrder(token,details,items){
   if(!Array.isArray(items)||items.length<1||items.length>25)throw Error('Your bag must contain 1–25 pieces.');
   const cleaned=items.map(x=>{
     if(!x||!VALID_COLLECTIONS.includes(x.collection)||!VALID_COLORS.includes(x.color)||!VALID_SIZES.includes(x.size))throw Error('Invalid product in your bag.');
-    return {collection:x.collection,color:x.color,size:x.size,quantity:1};
+    return {collection:x.collection,color:x.color,size:x.size,quantity:1,pricePHP:PRICE_PHP[x.collection]};
   });
   const lock=LockService.getScriptLock();
   lock.waitLock(10000);
   try{
     const id='ARVE-'+Utilities.getUuid().slice(0,10).toUpperCase();
     sheet_('Orders',ORDER_HEADERS).appendRow([
-      id,new Date(),user.id,user.email,customer,phone,address,JSON.stringify(cleaned),cleaned.length,'Pending confirmation',notes
+      id,new Date(),user.id,user.email,customer,phone,address,JSON.stringify(cleaned),cleaned.length,'Pending confirmation',notes,JSON.stringify(cleaned.map(x=>x.pricePHP)),cleaned.reduce((sum,x)=>sum+x.pricePHP,0)
     ]);
-    return {ok:true,orderId:id,message:'Order request received. ARVÉ will confirm availability and pricing before payment.'};
+    return {ok:true,orderId:id,subtotalPHP:cleaned.reduce((sum,x)=>sum+x.pricePHP,0),message:'Order request received. ARVÉ will confirm availability and shipping before payment.'};
   }finally{lock.releaseLock();}
 }
