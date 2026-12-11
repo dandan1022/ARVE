@@ -40,7 +40,7 @@ function doGet(e){
 }
 function normalizedEmail_(e){
   const email=String(e||'').trim().toLowerCase();
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>180)throw Error('Enter a valid email address.');
+  if(!/^[^=+\-@\s][^\s@]*@[^\s@]+\.[^\s@]+$/.test(email)||email.length>180)throw Error('Enter a valid email address.');
   return email;
 }
 function key_(text){
@@ -86,13 +86,17 @@ function registerAccount(form){
   if(name.length<2||phone.length<7||address.length<12)throw Error('Enter your name, phone number and full address.');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(birthdate)||isNaN(Date.parse(birthdate))||new Date(birthdate)>new Date())throw Error('Enter a valid birthdate.');
   if(password.length<12||password.length>128)throw Error('Use a password with 12–128 characters.');
+  // Hash before acquiring the registration lock to avoid nested locks
+  // if the server-side pepper needs to be generated on first use.
+  const saltForNewAccount=Utilities.getUuid()+Utilities.getUuid();
+  const hashedPassword=passwordHash_(password,saltForNewAccount);
   const lock=LockService.getScriptLock();lock.waitLock(20000);
   try{
     const sheet=sheet_('Accounts',ACCOUNT_HEADERS);
     const rows=sheet.getDataRange().getValues();
     if(rows.slice(1).some(row=>String(row[1]).toLowerCase()===email))throw Error('An account already uses this email. Please log in.');
-    const id='AC-'+Utilities.getUuid().slice(0,12).toUpperCase(),salt=Utilities.getUuid()+Utilities.getUuid();
-    const row=[id,email,name,new Date(),new Date(),salt,passwordHash_(password,salt),birthdate,phone,address];
+    const id='AC-'+Utilities.getUuid().slice(0,12).toUpperCase(),salt=saltForNewAccount;
+    const row=[id,email,name,new Date(),new Date(),salt,hashedPassword,birthdate,phone,address];
     sheet.appendRow(row);
     return sessionFor_(row);
   }finally{lock.releaseLock();}
