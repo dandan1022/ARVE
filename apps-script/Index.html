@@ -44,8 +44,9 @@ function showAccount(x){
  $('login').classList.add('hide');$('checkout').classList.remove('hide');
  $('greeting').textContent='Signed in as '+x.email;
  $('fullName').value=x.name||'';renderCart();
+ window.top.postMessage({type:'arve-auth-success'},'https://dandan1022.github.io');
 }
-function logout(){token='';sessionStorage.removeItem('arveLogin');$('checkout').classList.add('hide');$('login').classList.remove('hide');status('Signed out.')}
+function logout(){token='';sessionStorage.removeItem('arveLogin');$('checkout').classList.add('hide');$('login').classList.remove('hide');status('Signed out.');window.top.postMessage({type:'arve-auth-logout'},'https://dandan1022.github.io')}
 function renderCart(){
  $('cart').replaceChildren();
  if(!cartItems.length){$('cart').textContent='Your bag is empty. Choose a shirt on the ARVÉ website first.';return}
