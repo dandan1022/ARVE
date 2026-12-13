@@ -97,7 +97,10 @@ function selectedAddress(picker){
 }
 function status(message){$('status').textContent=message}
 function done(fn){return result=>{status('');fn(result)}}
-function fail(err){status(err&&err.message?err.message:'Something went wrong. Please try again.')}
+function fail(err){
+ status(err&&err.message?err.message:'Something went wrong. Please try again.');
+ $('status').scrollIntoView({block:'nearest'});
+}
 let signupChallenge='';
 function setAuthMode(mode){
  signupChallenge='';

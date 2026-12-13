@@ -149,6 +149,17 @@ function validateSignupPassword_(password){
     /[A-Z]/.test(password)&&/[0-9]/.test(password)&&
     /[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]/.test(password)))throw Error("Use 6–128 characters, with at least one uppercase letter, one number, and one special character such as *.");
 }
+// Private helper (underscore suffix): not callable through google.script.run.
+function logSignupMailError_(err,redactions){
+  const reference='MAIL-'+Utilities.getUuid().slice(0,8).toUpperCase();
+  let detail=String(err&&err.message?err.message:'Unknown MailApp error');
+  (redactions||[]).filter(Boolean).map(String).sort((a,b)=>b.length-a.length)
+    .forEach(value=>{detail=detail.split(value).join('[redacted]');});
+  detail=detail.replace(/[^\s<>"'@]+@[^\s<>"'@]+/g,'[email redacted]')
+    .replace(/\b\d{6}\b/g,'[code redacted]').slice(0,500);
+  console.error(JSON.stringify({event:'signup_mail_failed',reference,error:detail}));
+  return reference;
+}
 function sendSignupCode(form){
   if(!form||typeof form!=='object')throw Error('Please complete the sign-up form.');
   const email=normalizedEmail_(form.email);
@@ -173,7 +184,10 @@ function sendSignupCode(form){
   const cache=CacheService.getScriptCache();
   const emailKey=key_(email);
   const cooldown='signup_cooldown_'+emailKey;
-  if(cache.get(cooldown))throw Error('Please wait 90 seconds before requesting another code.');
+  const sendState=cache.get(cooldown);
+  if(sendState)throw Error(sendState==='failed'
+    ?'The last email could not be sent. Please wait up to 30 seconds before trying again.'
+    :'Please wait 90 seconds before requesting another code.');
   const salt=Utilities.getUuid()+Utilities.getUuid();
   const passwordHash=passwordHash_(password,salt);
   const challenge=Utilities.getUuid()+Utilities.getUuid();
@@ -193,7 +207,10 @@ function sendSignupCode(form){
     });
   }catch(err){
     cache.remove('signup_pending_'+key_(challenge));
-    throw Error('Could not send the email. Please try again later.');
+    // Replace the successful-send wait with a short, bounded failure retry.
+    cache.put(cooldown,'failed',30);
+    const reference=logSignupMailError_(err,[email,code,password]);
+    throw Error('Could not send the verification email. Please try again after 30 seconds. Reference: '+reference+'.');
   }
   return {ok:true,challenge,email,message:'A six-digit verification code was sent to your email. It expires in 10 minutes.'};
 }
