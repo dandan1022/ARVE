@@ -144,6 +144,11 @@ function sessionFor_(row){
  * This is a prototype: add managed authentication and abuse controls
  * before accepting public customer registrations.
  */
+function validateSignupPassword_(password){
+  if(!(password.length>=6&&password.length<=128&&
+    /[A-Z]/.test(password)&&/[0-9]/.test(password)&&
+    /[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]/.test(password)))throw Error("Use 6–128 characters, with at least one uppercase letter, one number, and one special character such as *.");
+}
 function sendSignupCode(form){
   if(!form||typeof form!=='object')throw Error('Please complete the sign-up form.');
   const email=normalizedEmail_(form.email);
@@ -160,7 +165,7 @@ function sendSignupCode(form){
      isNaN(Date.parse(birthdate))||new Date(birthdate)>new Date()){
     throw Error('Enter a valid birthdate.');
   }
-  if(password.length<12||password.length>128)throw Error('Use a password with 12–128 characters.');
+  validateSignupPassword_(password);
   const rows=sheet_('Accounts',ACCOUNT_HEADERS).getDataRange().getValues();
   if(rows.slice(1).some(row=>String(row[1]).toLowerCase()===email)){
     throw Error('An account already uses this email. Please log in.');
