@@ -6,8 +6,8 @@
  * Before public launch, use a managed auth service and independent security review.
  * COD orders are recorded in Sheets; no online payments are processed.
  */
-const ACCOUNT_HEADERS = ['Account ID','Email','Name','Created At','Last Login','Password Salt','Password Hash','Birthdate','Phone','Address','Email Verified At'];
-const ORDER_HEADERS = ['Order ID','Created At','Account ID','Email','Customer Name','Phone','Delivery Address','Items JSON','Item Count','Status','Notes','Prices JSON','Subtotal PHP','Payment Method'];
+const ACCOUNT_HEADERS = ['Account ID','Email','Name','Created At','Last Login','Password Salt','Password Hash','Birthdate','Phone','Address','Email Verified At','Address Details JSON'];
+const ORDER_HEADERS = ['Order ID','Created At','Account ID','Email','Customer Name','Phone','Delivery Address','Items JSON','Item Count','Status','Notes','Prices JSON','Subtotal PHP','Payment Method','Address Details JSON'];
 const VALID_COLLECTIONS = ['Orbit','Essential','Long Sleeve'];
 const VALID_COLORS = ['Burgundy','Stone','Charcoal','Plum','Navy','Forest'];
 const VALID_SIZES = ['S','M','L','XL','XXL'];
@@ -17,6 +17,19 @@ function sheet_(name, headers) {
   if(!ss) throw new Error('Open this script from your Google Sheet.');
   const sh=ss.getSheetByName(name)||ss.insertSheet(name);
   if(sh.getLastRow()===0) {sh.appendRow(headers);sh.setFrozenRows(1);}
+  else {
+    // Add the new address column without rewriting any existing rows or headers.
+    const column=headers.indexOf('Address Details JSON')+1;
+    if(sh.getMaxColumns()<column)sh.insertColumnsAfter(sh.getMaxColumns(),column-sh.getMaxColumns());
+    const header=sh.getRange(1,column);
+    const current=String(header.getValue()||'').trim();
+    if(current&&current!=='Address Details JSON')throw Error('The address details column in '+name+' is already used. Please check the sheet headers.');
+    if(!current){
+      const hasData=sh.getLastRow()>1&&sh.getRange(2,column,sh.getLastRow()-1,1).getValues().some(row=>row[0]!==''&&row[0]!==null);
+      if(hasData)throw Error('The address details column in '+name+' contains existing data. Please check the sheet headers.');
+      header.setValue('Address Details JSON');
+    }
+  }
   return sh;
 }
 function setup(){
@@ -54,6 +67,51 @@ function safe_(value,max){
   if(/^[=+\-@\t\r]/.test(s))s="'"+s;
   return s;
 }
+function addressText_(value,label,max,required){
+  if(value===undefined||value===null)value='';
+  if(typeof value!=='string')throw Error('Enter a valid '+label+'.');
+  const text=value.replace(/\s+/g,' ').trim();
+  if((required&&!text)||text.length>max||/[\u0000-\u001f\u007f]/.test(text))throw Error('Enter a valid '+label+'.');
+  return text;
+}
+function addressLocation_(value,label){
+  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Select your '+label+'.');
+  const code=addressText_(value.code,label+' code',10,true);
+  if(!/^\d{9,10}$/.test(code))throw Error('Select your '+label+' again.');
+  return {code,name:addressText_(value.name,label,120,true)};
+}
+function cleanAddressDetails_(value){
+  if(!value||typeof value!=='object'||Array.isArray(value)||value.version!==1||value.countryCode!=='PH')throw Error('Select a delivery address in the Philippines.');
+  const details={
+    version:1,countryCode:'PH',country:'Philippines',
+    region:addressLocation_(value.region,'region'),
+    province:value.province===null||value.province===undefined?null:addressLocation_(value.province,'province'),
+    city:addressLocation_(value.city,'city or municipality'),
+    barangay:addressLocation_(value.barangay,'barangay'),
+    street:addressText_(value.street,'house number and street',160,true),
+    subdivision:addressText_(value.subdivision,'subdivision or building',100,false),
+    postalCode:addressText_(value.postalCode,'postal code',4,false)
+  };
+  if(details.postalCode&&!/^\d{4}$/.test(details.postalCode))throw Error('Enter a four-digit postal code, or leave it blank.');
+  return details;
+}
+function deliveryAddress_(form){
+  // Older saved accounts and the previous form still send one address string.
+  if(form.addressDetails===undefined||form.addressDetails===null)return {address:safe_(form.address,500),addressDetails:null};
+  const details=cleanAddressDetails_(form.addressDetails);
+  const parts=[details.street,details.subdivision,details.barangay.name,details.city.name];
+  if(details.province)parts.push(details.province.name);
+  parts.push(details.region.name,details.postalCode,'Philippines');
+  const full=parts.filter(Boolean).join(', ');
+  if(full.length>500)throw Error('Your delivery address is too long. Please shorten the street or subdivision details.');
+  const address=safe_(full,500);
+  if(address.length>500)throw Error('Your delivery address is too long. Please shorten the street or subdivision details.');
+  return {address,addressDetails:details};
+}
+function savedAddressDetails_(value){
+  if(!value)return null;
+  try{return cleanAddressDetails_(JSON.parse(String(value)))}catch(err){return null}
+}
 /**
  * Prototype password auth. Hashes are salted and peppered but this custom
  * Apps Script implementation is NOT a substitute for audited managed auth.
@@ -74,10 +132,10 @@ function passwordHash_(password,salt) {
   return hash;
 }
 function sessionFor_(row){
-  const user={id:String(row[0]),email:String(row[1]),name:String(row[2]),phone:String(row[8]||''),address:String(row[9]||'')};
+  const user={id:String(row[0]),email:String(row[1]),name:String(row[2]),phone:String(row[8]||''),address:String(row[9]||''),addressDetails:savedAddressDetails_(row[11])};
   const token=Utilities.getUuid()+Utilities.getUuid();
   CacheService.getScriptCache().put('session_'+key_(token),JSON.stringify(user),21600);
-  return {ok:true,token,name:user.name,email:user.email,phone:user.phone,address:user.address};
+  return {ok:true,token,name:user.name,email:user.email,phone:user.phone,address:user.address,addressDetails:user.addressDetails};
 }
 
 /**
@@ -91,7 +149,8 @@ function sendSignupCode(form){
   const email=normalizedEmail_(form.email);
   const name=safe_(form.name,80);
   const phone=safe_(form.phone,32);
-  const address=safe_(form.address,500);
+  const delivery=deliveryAddress_(form);
+  const address=delivery.address;
   const birthdate=String(form.birthdate||'');
   const password=String(form.password||'');
   if(name.length<2||phone.length<7||address.length<12){
@@ -115,7 +174,7 @@ function sendSignupCode(form){
   const challenge=Utilities.getUuid()+Utilities.getUuid();
   const code=String(Math.floor(100000+Math.random()*900000));
   const pending={
-    email,name,phone,address,birthdate,salt,passwordHash,
+    email,name,phone,address,addressDetails:delivery.addressDetails,birthdate,salt,passwordHash,
     codeHash:key_(challenge+':'+code),attempts:0
   };
   // Keep pending sign-up private to the backend. Expires after 10 minutes.
@@ -165,7 +224,8 @@ function verifySignupCode(challenge,code){
     }
     const id='AC-'+Utilities.getUuid().slice(0,12).toUpperCase();
     const row=[id,pending.email,pending.name,new Date(),new Date(),
-       pending.salt,pending.passwordHash,pending.birthdate,pending.phone,pending.address,new Date()];
+       pending.salt,pending.passwordHash,pending.birthdate,pending.phone,pending.address,new Date(),
+       pending.addressDetails?JSON.stringify(pending.addressDetails):''];
     sheet.appendRow(row);
     cache.remove(key);
     return sessionFor_(row);
@@ -210,7 +270,7 @@ function user_(token){
 }
 function getAccount(token){
   const user=user_(token);
-  return {email:user.email,name:user.name,phone:user.phone,address:user.address};
+  return {email:user.email,name:user.name,phone:user.phone,address:user.address,addressDetails:user.addressDetails||null};
 }
 function placeOrder(token,details,items){
   const user=user_(token);
@@ -218,7 +278,8 @@ function placeOrder(token,details,items){
   if(details.paymentMethod!=='COD')throw Error('Only Cash on Delivery is available.');
   const customer=safe_(details.name,80);
   const phone=safe_(details.phone,32);
-  const address=safe_(details.address,500);
+  const delivery=deliveryAddress_(details);
+  const address=delivery.address;
   const notes=safe_(details.notes,400);
   if(customer.length<2||phone.length<7||address.length<12)throw Error('Enter your full name, phone and full delivery address.');
   if(!Array.isArray(items)||items.length<1||items.length>25)throw Error('Your bag must contain 1–25 distinct selections.');
@@ -239,9 +300,10 @@ function placeOrder(token,details,items){
       id,new Date(),user.id,user.email,customer,phone,address,
       JSON.stringify(cleaned),count,'Order placed - pending fulfillment',notes,
       JSON.stringify(cleaned.map(x=>({pricePHP:x.pricePHP,quantity:x.quantity}))),
-      subtotal,'Cash on Delivery (COD)'
+      subtotal,'Cash on Delivery (COD)',delivery.addressDetails?JSON.stringify(delivery.addressDetails):''
     ]);
     return {ok:true,orderId:id,subtotalPHP:subtotal,
       message:'Your COD order has been recorded successfully. ARVÉ will contact you about availability and delivery. Shipping charges, if any, will be confirmed before dispatch.'};
   }finally{lock.releaseLock();}
 }
+

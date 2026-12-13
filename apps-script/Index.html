@@ -1,4 +1,4 @@
-<!DOCTYPE html><html><head><base target="_top"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+<!DOCTYPE html><html><head><base target="_top"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="https://dandan1022.github.io/ARVE/assets/address-picker.css?v=20261213-address1"><style>
 *{box-sizing:border-box}body{margin:0;background:#101012;color:#f3f3f4;font:14px Arial,sans-serif;padding:24px;line-height:1.5}
 h1{font:normal 34px Georgia,serif;letter-spacing:4px;margin:6px 0 10px}h2{font:normal 27px Georgia,serif}p,.hint{color:#b2b2b8}
 input,textarea{width:100%;border:1px solid #444;background:#1c1c21;color:#fff;border-radius:4px;padding:13px;margin:7px 0 14px;font:inherit}
@@ -33,7 +33,7 @@ textarea{min-height:88px}button{background:#eee;color:#111;border:0;padding:13px
 <label>Password<input id="signupPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required placeholder="At least 12 characters"></label>
 <label>Birthdate<input id="signupBirthdate" type="date" autocomplete="bday" required></label>
 <label>Phone number<input id="signupPhone" type="tel" autocomplete="tel" maxlength="32" required></label>
-<label>Delivery address<textarea id="signupAddress" autocomplete="street-address" maxlength="500" required></textarea></label>
+<div id="signupAddressPicker"><p class="hint">Loading address options…</p></div>
 <button type="submit">Create account</button>
 <p class="hint">Your personal information will be used to manage your account and order requests. No payment details are collected.</p>
 </form>
@@ -49,27 +49,40 @@ textarea{min-height:88px}button{background:#eee;color:#111;border:0;padding:13px
 <section id="accountHome" class="hide"><h2>My account</h2><p id="accountGreeting"></p><p class="hint">Your account is signed in. You can now select a shirt and proceed to checkout from the bag.</p><button class="secondary" onclick="logout()">Sign out</button></section>
 <section id="checkout" class="hide">
 <p id="greeting"></p>
-<div id="checkoutReview">
+<form id="checkoutReview" onsubmit="event.preventDefault();place()">
 <h2>Review your order</h2>
 <div id="cart"></div>
 <p class="hint">Shipping fee will be confirmed before dispatch.</p>
 <h2>Delivery details</h2>
 <label>Email<input id="checkoutEmail" type="email" readonly></label>
-<label>Full name<input id="fullName" autocomplete="name" required></label>
-<label>Phone number<input id="phone" type="tel" autocomplete="tel" required></label>
-<label>Delivery address<textarea id="address" autocomplete="street-address" required></textarea></label>
-<label>Notes (optional)<textarea id="notes"></textarea></label>
+<label>Full name<input id="fullName" autocomplete="name" maxlength="80" required></label>
+<label>Phone number<input id="phone" type="tel" autocomplete="tel" maxlength="32" required></label>
+<div id="checkoutAddressPicker"><p class="hint">Loading address options…</p></div>
+<label>Notes (optional)<textarea id="notes" maxlength="400"></textarea></label>
 <div class="payment-choice"><strong>Payment Method</strong><p>✓ Cash on Delivery (COD) only</p></div>
-<button id="confirmOrderBtn" onclick="place()">Confirm COD Order</button>
+<button id="confirmOrderBtn" type="submit">Confirm COD Order</button>
 <p class="hint">Your order is recorded when you press Confirm. ARVÉ will contact you about availability and shipping.</p>
-</div>
+</form>
 <div id="orderSuccess" class="hide" role="status" aria-live="polite"><h2>Order placed!</h2><p id="successMessage"></p><p id="orderReference" class="order-ref"></p><button class="secondary" onclick="window.top.location.href='https://dandan1022.github.io/ARVE/'">Back to shop</button></div>
 </section>
 <p id="status" role="status" aria-live="polite"></p>
+<script src="https://dandan1022.github.io/ARVE/assets/address-picker.js?v=20261213-address1"></script>
 <script>
 let pageMode='account';
 let token=sessionStorage.getItem('arveLogin')||'',cartItems=[];
 const $=id=>document.getElementById(id);
+function createAddressPicker(id,section){
+ if(window.ARVEAddressPicker)return window.ARVEAddressPicker.create($(id),{section});
+ $(id).textContent='Address options could not load. Please refresh this page and try again.';
+ return null;
+}
+const signupAddressPicker=createAddressPicker('signupAddressPicker','signup');
+const checkoutAddressPicker=createAddressPicker('checkoutAddressPicker','checkout');
+function selectedAddress(picker){
+ if(!picker){status('Address options could not load. Please refresh this page.');return null}
+ if(!picker.validate())return null;
+ return picker.getValue();
+}
 function status(message){$('status').textContent=message}
 function done(fn){return result=>{status('');fn(result)}}
 function fail(err){status(err&&err.message?err.message:'Something went wrong. Please try again.')}
@@ -91,10 +104,12 @@ function backToSignup(){
  status('');
 }
 function signUp(){
+ const delivery=selectedAddress(signupAddressPicker);
+ if(!delivery)return;
  status('Sending your verification code...');
  const btn=$('signupForm').querySelector('button[type="submit"]');
  btn.disabled=true;
- const form={name:$('signupName').value,email:$('signupEmail').value,password:$('signupPassword').value,birthdate:$('signupBirthdate').value,phone:$('signupPhone').value,address:$('signupAddress').value};
+ const form={name:$('signupName').value,email:$('signupEmail').value,password:$('signupPassword').value,birthdate:$('signupBirthdate').value,phone:$('signupPhone').value,...delivery};
  google.script.run.withSuccessHandler(result=>{
   btn.disabled=false;
   signupChallenge=result.challenge;
@@ -134,7 +149,7 @@ function showAccount(x){
   $('checkoutEmail').value=x.email||'';
   $('fullName').value=x.name||'';
   $('phone').value=x.phone||'';
-  $('address').value=x.address||'';
+  if(checkoutAddressPicker)checkoutAddressPicker.setSaved(x);
   renderCart();
  }else{
   $('checkout').classList.add('hide');
@@ -191,7 +206,9 @@ function renderCart(){
 function place(){
  if(!token){status('Please log in to proceed.');return}
  if(!cartItems.length){status('Please add shirts to your bag first.');return}
- const details={name:$('fullName').value.trim(),phone:$('phone').value.trim(),address:$('address').value.trim(),notes:$('notes').value.trim(),paymentMethod:'COD'};
+ const delivery=selectedAddress(checkoutAddressPicker);
+ if(!delivery)return;
+ const details={name:$('fullName').value.trim(),phone:$('phone').value.trim(),...delivery,notes:$('notes').value.trim(),paymentMethod:'COD'};
  if(details.name.length<2||details.phone.length<7||details.address.length<12){status('Please complete your name, phone and delivery address.');return}
  const btn=$('confirmOrderBtn');btn.disabled=true;btn.textContent='Placing your order...';status('');
  google.script.run.withSuccessHandler(result=>{

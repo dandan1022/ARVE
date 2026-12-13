@@ -1,0 +1,24 @@
+.arve-address{margin:22px 0;color:inherit;font:inherit;min-width:0}
+.arve-address [hidden]{display:none!important}
+.arve-address fieldset{padding:0;margin:0;border:0;min-width:0}
+.arve-address legend{font-weight:600;font-size:16px;margin:0 0 5px;padding:0}
+.arve-address .address-help{font-size:12px;color:#b2b2b8;line-height:1.55;margin:0 0 17px}
+.arve-address .address-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 15px}
+.arve-address label{display:block;min-width:0;font-size:13px;font-weight:500}
+.arve-address .address-wide{grid-column:1/-1}
+.arve-address select,.arve-address input{display:block;width:100%;min-width:0;min-height:48px;border:1px solid #444;background:#1c1c21;color:#f3f3f4;border-radius:5px;padding:12px;margin:7px 0 15px;font:inherit;font-size:16px;color-scheme:dark}
+.arve-address select{padding-right:28px;text-overflow:ellipsis}
+.arve-address select:disabled{opacity:.55;cursor:not-allowed}
+.arve-address input::placeholder{color:#8d8d97;opacity:1}
+.arve-address :is(select,input,button):focus-visible{outline:2px solid #e8e4dc;outline-offset:3px}
+.arve-address .optional{color:#a9a9b1;font-weight:400;font-size:12px}
+.arve-address .address-status{font-size:12px;color:#bbbcc4;line-height:1.55;margin:0 0 12px;min-height:0}
+.arve-address .address-status:empty{display:none}
+.arve-address .address-status.is-error{color:#ffb7ad}
+.arve-address .address-action{display:inline-block;width:auto;min-height:42px;padding:9px 12px;margin:6px 10px 8px 0;background:transparent;color:#eee;border:1px solid #5d5d64;border-radius:4px;font:inherit;font-size:13px;cursor:pointer}
+.arve-address .address-preview,.arve-address .address-saved{border:1px solid #3d3d44;border-radius:6px;padding:14px;margin:4px 0 15px;background:#161619;overflow-wrap:anywhere}
+.arve-address .address-preview-title,.arve-address .address-saved-title{display:block;font-size:11px;color:#bdbdc5;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px}
+.arve-address .address-preview-text,.arve-address .address-saved-text{display:block;margin:0;color:#f1f1f3;font-size:13px;line-height:1.65;white-space:pre-line}
+.arve-address .address-source{font-size:10px;margin:12px 0;color:#85858f}
+.arve-address .address-source a{color:inherit}
+@media(max-width:440px){.arve-address .address-grid{grid-template-columns:1fr}.arve-address .address-wide{grid-column:auto}.arve-address select,.arve-address input{min-height:49px}}
